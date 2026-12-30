@@ -2,6 +2,7 @@ use laravel::inertia::{self, Props, props};
 use laravel::prelude::*;
 use serde_json::json;
 
+use crate::config::local_owner::LocalOwner;
 use crate::models::User;
 
 pub struct HandleInertiaRequests;
@@ -9,9 +10,10 @@ pub struct HandleInertiaRequests;
 impl inertia::Middleware for HandleInertiaRequests {
     async fn share(&self, request: &Request) -> laravel::Result<Props> {
         let user: Option<User> = request.user().await?;
+        let automatic = laravel::config().section::<LocalOwner>().is_enabled();
 
         Ok(props! {
-            auth => json!({ "user": user }),
+            auth => json!({ "user": user, "automatic": automatic }),
             name => laravel::config().app.name.clone(),
             status => request.session().ok().and_then(|session| session.get::<String>("status")),
         })

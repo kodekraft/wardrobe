@@ -102,14 +102,28 @@ Redis is not necessary. Sessions, the cache and the queue use the database.
    npm run dev
    ```
 
-10. Open <http://localhost:8000>.
+10. Open <http://localhost:8000>. If `AUTO_LOGIN_EMAIL` is set, you go directly to your capture batches.
+
+### Automatic sign-in
+
+You are the only user, so the app can sign you in automatically. Set this value in `.env`:
+
+```sh
+AUTO_LOGIN_EMAIL=test@example.com
+```
+
+The app then signs in that account on each visit and hides **Log out**. Automatic sign-in works only when `APP_ENV` is `local` (or `testing`). In any other environment, the app ignores the value and requires login.
+
+To require login again, make the value empty and restart `npm run dev`.
+
+Accounts and owner checks stay active. Each batch still belongs to one account, so you can turn on login later without a data change.
 
 ### Demo accounts
 
 | Email | Password | Use |
 | --- | --- | --- |
-| `test@example.com` | `password` | Main account |
-| `second@example.com` | `password` | Use it to check that one account cannot see another account's photos |
+| `test@example.com` | `password` | Main account. Use it for `AUTO_LOGIN_EMAIL`. |
+| `second@example.com` | `password` | Use it to check that one account cannot see another account's photos. Make `AUTO_LOGIN_EMAIL` empty first. |
 
 ### Photo storage
 

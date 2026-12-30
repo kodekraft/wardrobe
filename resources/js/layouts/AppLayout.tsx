@@ -12,7 +12,7 @@ export default function AppLayout({ children }: { children: ReactNode }) {
                 <Link href="/capture-batches" className="font-medium">
                     Wardrobe
                 </Link>
-                {auth.user && (
+                {auth.user && !auth.automatic && (
                     <Form action="/logout" method="post">
                         <button type="submit" className="text-sm text-[#706f6c] underline underline-offset-4">
                             Log out

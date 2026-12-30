@@ -6,7 +6,7 @@ export interface User {
 
 export interface SharedProps {
     [key: string]: unknown;
-    auth: { user: User | null };
+    auth: { user: User | null; automatic: boolean };
 }
 
 export interface CaptureBatch {
