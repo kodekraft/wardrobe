@@ -5,7 +5,7 @@
 [![Rust 1.99 or later](https://img.shields.io/badge/Rust-1.99%2B-152622)](Cargo.toml)
 [![Laravel for Rust 0.7](https://img.shields.io/badge/Laravel_for_Rust-0.7-075B49)](Cargo.toml)
 
-Wardrobe is a private catalog for your clothes. Start a capture session, photograph each garment and its labels, then reopen the session to see your saved photos.
+Wardrobe is a private catalog for your clothes. Start a capture session and keep the camera open. Photograph each garment and its labels in any order, or import photos from your library. Reopen the session to see your saved photos.
 
 **Current milestone — private capture.** You can use it without an OpenAI key. Automatic cataloging, outfit decisions and wear tracking are planned.
 
@@ -33,8 +33,8 @@ Wardrobe is a private catalog for your clothes. Start a capture session, photogr
 
 | Workflow | Available in this branch | Planned work |
 | --- | --- | --- |
-| Capture | [Sign in, create a session and save individual photos](https://github.com/kodekraft/wardrobe/issues/1) | [Continuous camera and multiple files](https://github.com/kodekraft/wardrobe/issues/2), [offline recovery](https://github.com/kodekraft/wardrobe/issues/3) |
-| Storage | Private photos, ordered positions and retries with the same upload key | [Temporary label cleanup](https://github.com/kodekraft/wardrobe/issues/7) |
+| Capture | [Sign in, create a session and save photos](https://github.com/kodekraft/wardrobe/issues/1). [Keep the camera open, import several files and undo the last shot](https://github.com/kodekraft/wardrobe/issues/2) | [Offline recovery](https://github.com/kodekraft/wardrobe/issues/3) |
+| Storage | Private photos, ordered positions, retries with the same upload key and deletion on **Undo last** | [Temporary label cleanup](https://github.com/kodekraft/wardrobe/issues/7) |
 | Catalog | Browse saved shots by session | [Group garments](https://github.com/kodekraft/wardrobe/issues/4), [read labels](https://github.com/kodekraft/wardrobe/issues/5), [enhance front photos](https://github.com/kodekraft/wardrobe/issues/20) |
 | Review | — | [Resolve uncertain matches](https://github.com/kodekraft/wardrobe/issues/6) |
 | Closet | — | [Browse pieces](https://github.com/kodekraft/wardrobe/issues/8), [resume browsing](https://github.com/kodekraft/wardrobe/issues/9), [view details](https://github.com/kodekraft/wardrobe/issues/10), [log a wear and undo it](https://github.com/kodekraft/wardrobe/issues/11) |
@@ -110,7 +110,7 @@ Use Rust 1.99 or later, Node.js 24.11+ in the 24.x series, npm and Docker with P
 
 6. Open [Wardrobe](http://localhost:8000). Sign in with `test@example.com` and `password`. Use demo credentials only on a private development machine.
 
-Choose **Start a capture** and then **Take a shot**. Select a JPEG, PNG or WebP file up to 12 MiB. Wait for **Saved** before you leave. Reopen the session to verify the upload.
+Choose **Start a capture**. Allow camera access, then press the shutter for each shot. The camera stays open between shots. To import files, choose **Library** and select one or more JPEG, PNG or WebP files up to 12 MiB each. To remove the most recent shot, choose **Undo last**. Wait for **Saved** before you leave. Reopen the session to verify the uploads.
 
 ## Configuration and privacy
 
