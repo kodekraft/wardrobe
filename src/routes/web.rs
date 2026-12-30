@@ -3,10 +3,10 @@ use laravel::http::middleware::LimitUploads;
 use laravel::prelude::*;
 use laravel::routing::{Action, resource};
 
-use crate::http::handlers::{capture_batches, sessions, welcome};
+use crate::http::handlers::{capture_batches, sessions};
 
 pub fn routes(route: &mut Router) {
-    route.get("/", welcome::show);
+    route.redirect("/", "/capture-batches");
 
     route.middleware(RedirectIfAuthenticated).group(|route| {
         route.get("/login", sessions::create);
