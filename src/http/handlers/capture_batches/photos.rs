@@ -1,14 +1,20 @@
 use laravel::config::Section;
 use laravel::db;
-use laravel::http::{Created, UploadedFile};
+use laravel::http::{Created, NoContent, UploadedFile};
 use laravel::model::create;
 use laravel::prelude::*;
 use laravel::storage;
 use laravel::str::Uuid;
 use laravel::validation::invalid;
+use serde::Deserialize;
 
 use crate::config::capture::Capture;
 use crate::models::{CaptureBatch, CaptureBatchPolicy, Photo, User};
+
+#[derive(Deserialize)]
+pub struct PhotoParams {
+    photo: Uuid,
+}
 
 #[laravel::input]
 #[validate(authorize(CaptureBatchPolicy::update, route))]
@@ -93,6 +99,35 @@ pub async fn show(
     let file = storage::disk(&capture.disk)?.response(&photo.path)?;
 
     Ok(file.with_header("cache-control", "private, max-age=86400"))
+}
+
+// Undo repeats safely, so a shot that is already gone still answers 204...
+pub async fn destroy(
+    capture: Section<Capture>,
+    user: Authenticated<User>,
+    capture_batch: CaptureBatch,
+    Params(params): Params<PhotoParams>,
+) -> laravel::Result<NoContent> {
+    user.authorize(CaptureBatchPolicy::update, &capture_batch).await?;
+
+    let Some(photo) = find_by_key(&capture_batch, params.photo).await? else {
+        return Ok(NoContent);
+    };
+
+    let deleted = Photo::query().filter(Photo::id.eq(photo.id)).delete().await?;
+
+    if deleted > 0 {
+        discard(&capture.disk, &photo.path).await;
+
+        tracing::info!(
+            capture_batch_id = capture_batch.id,
+            photo_id = photo.id,
+            position = photo.position,
+            "capture photo removed"
+        );
+    }
+
+    Ok(NoContent)
 }
 
 async fn find_by_key(batch: &CaptureBatch, client_key: Uuid) -> laravel::Result<Option<Photo>> {

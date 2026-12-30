@@ -17,7 +17,7 @@ pub fn routes(route: &mut Router) {
         route.post("/logout", sessions::destroy);
 
         resource!(capture_batches::{index, store, show});
-        resource!(capture_batches::photos::{store, show})
+        resource!(capture_batches::photos::{store, show, destroy})
             .scope_bindings()
             .middleware_for([Action::Store], LimitUploads::megabytes(16));
     });

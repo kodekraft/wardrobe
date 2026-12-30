@@ -4,7 +4,8 @@ use laravel::time::Timestamp;
 
 use crate::models::CaptureBatch;
 
-#[model]
+// The client key is the shot's public identifier, so Undo works even if the upload response was lost...
+#[model(route_key = "client_key")]
 pub struct Photo {
     pub id: u64,
     pub capture_batch_id: u64,
