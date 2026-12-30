@@ -1,0 +1,10 @@
+# HTTPS proxy for phones on the local network. Run it with `npm run dev:lan`.
+{
+	admin off
+	auto_https disable_redirects
+}
+
+https://:{$LAN_HTTPS_PORT:8443} {
+	tls {$LAN_TLS_CERT:storage/tls/local.pem} {$LAN_TLS_KEY:storage/tls/local-key.pem}
+	reverse_proxy 127.0.0.1:{$SERVER_PORT:8000}
+}

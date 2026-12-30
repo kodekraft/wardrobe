@@ -1,1 +1,2 @@
-pub mod welcome;
+pub mod capture_batches;
+pub mod sessions;

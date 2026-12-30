@@ -1,38 +1,131 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# Wardrobe
 
-## About Laravel
+[![CI](https://github.com/kodekraft/wardrobe/actions/workflows/ci.yml/badge.svg)](https://github.com/kodekraft/wardrobe/actions/workflows/ci.yml)
+[![MIT license](https://img.shields.io/badge/license-MIT-075B49)](LICENSE.md)
+[![Rust 1.99 or later](https://img.shields.io/badge/Rust-1.99%2B-152622)](Cargo.toml)
+[![Laravel for Rust 0.7](https://img.shields.io/badge/Laravel_for_Rust-0.7-075B49)](Cargo.toml)
 
-Laravel for Rust is a full-stack web framework built for ambitious applications. We believe building software should be a productive, rewarding experience from day one. Laravel gives you everything you need out of the box by handling the foundational pieces of modern web development, such as:
+Wardrobe is a private catalog for your clothes. Start a capture session, photograph each garment and its labels, then reopen the session to see your saved photos.
 
-- [Simple, fast routing engine](https://laravel.com/rust/docs/routing).
-- Modern frontends in React or Vue with [Inertia](https://laravel.com/rust/docs/inertia).
-- Expressive [request validation](https://laravel.com/rust/docs/validation).
-- Multiple back-ends for [session](https://laravel.com/rust/docs/session) and [cache](https://laravel.com/rust/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/rust/docs/models).
-- Database agnostic [schema migrations](https://laravel.com/rust/docs/migrations).
-- [Robust background job processing](https://laravel.com/rust/docs/queues).
-- [Concurrent task management](https://laravel.com/rust/docs/tasks).
-- [Durable, fault-tolerant workflows](https://laravel.com/rust/docs/workflows).
-- [Real-time event broadcasting](https://laravel.com/rust/docs/broadcasting).
+**Current milestone — private capture.** You can use it without an OpenAI key. Automatic cataloging, outfit decisions and wear tracking are planned.
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+[Quick start](#quick-start) · [Feature status](#feature-status) · [Testing](docs/testing.md) · [Troubleshooting](docs/troubleshooting.md)
 
-## Learning Laravel
+```
+                         ___
+                        /   \
+                        \__  |
+                           \ |
+                  __________\|__________
+                 /                      \
+                /                        \
+               /__________________________\
 
-Laravel for Rust has extensive and thorough [documentation](https://laravel.com/rust/docs), making it a breeze to get started with the framework. If you're new to Laravel for Rust, start with the [installation guide](https://laravel.com/rust/docs/installation).
+  __      __  _      ___   ___   ___   ___   ___   ___
+  \ \ /\ / / /_\    | _ \ |   \ | _ \ / _ \ | _ ) | __|
+   \ V  V / / _ \   |   / | |) ||   /| (_) || _ \ | _|
+    \_/\_/ /_/ \_\  |_|_\ |___/ |_|_\ \___/ |___/ |___|
 
-## Contributing
+               capture today  ·  build your wardrobe
+```
 
-We welcome bug reports and feature ideas as [issues](https://github.com/laravel/rust/issues). This repository doesn't accept pull requests from outside contributors. Instead, once the Laravel team approves an issue, an agent makes the change and opens the pull request. To learn what makes a good issue and what happens after you open one, check out the [contribution guide](CONTRIBUTING.md).
+## Feature status
 
-## Code of Conduct
+| Workflow | Available in this branch | Planned work |
+| --- | --- | --- |
+| Capture | [Sign in, create a session and save individual photos](https://github.com/kodekraft/wardrobe/issues/1) | [Continuous camera and multiple files](https://github.com/kodekraft/wardrobe/issues/2), [offline recovery](https://github.com/kodekraft/wardrobe/issues/3) |
+| Storage | Private photos, ordered positions and retries with the same upload key | [Temporary label cleanup](https://github.com/kodekraft/wardrobe/issues/7) |
+| Catalog | Browse saved shots by session | [Group garments](https://github.com/kodekraft/wardrobe/issues/4), [read labels](https://github.com/kodekraft/wardrobe/issues/5), [enhance front photos](https://github.com/kodekraft/wardrobe/issues/20) |
+| Review | — | [Resolve uncertain matches](https://github.com/kodekraft/wardrobe/issues/6) |
+| Closet | — | [Browse pieces](https://github.com/kodekraft/wardrobe/issues/8), [resume browsing](https://github.com/kodekraft/wardrobe/issues/9), [view details](https://github.com/kodekraft/wardrobe/issues/10), [log a wear and undo it](https://github.com/kodekraft/wardrobe/issues/11) |
+| AI settings | — | [Choose models by function](https://github.com/kodekraft/wardrobe/issues/16), [check access](https://github.com/kodekraft/wardrobe/issues/17) |
 
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
+## Design previews
 
-## Security Vulnerabilities
+These Figma screenshots show proposed workflows with sample garments. The current build uses a browser file picker.
 
-Please review [our security policy](https://github.com/laravel/rust/security/policy) on how to report security vulnerabilities.
+| [Capture](https://www.figma.com/design/gD5lILVUuia37oA45faRQY?node-id=3-47) | [Review](https://www.figma.com/design/gD5lILVUuia37oA45faRQY?node-id=3-55) | [Closet](https://www.figma.com/design/gD5lILVUuia37oA45faRQY?node-id=12-80) |
+| --- | --- | --- |
+| ![Camera with a strip of recent shots](docs/images/capture.png) | ![Match one label to a jacket or sweatshirt](docs/images/review.png) | ![Closet grid with upload progress](docs/images/closet.png) |
+
+## Architecture
+
+[Laravel for Rust](https://laravel.com/rust/docs) serves Inertia pages built with React, TypeScript and Tailwind CSS. PostgreSQL stores account and session data. The capture disk stores image files.
+
+```mermaid
+flowchart LR
+    UI[Browser] --> App[Laravel for Rust]
+    App --> DB[(PostgreSQL)]
+    App --> Files[Private photo storage]
+    App -. Planned enrichment .-> Worker[Queue worker]
+    Worker -. Planned .-> AI[OpenAI API]
+```
+
+See [architecture and project layout](docs/architecture.md) and the [planned AI pipeline](docs/ai-processing.md).
+
+## Quick start
+
+Use Rust 1.99 or later, Node.js 24.11+ in the 24.x series, npm and Docker with PostgreSQL 18. See [supported versions and alternatives](docs/development.md). Run the commands in a POSIX shell.
+
+1. Clone the repository. If you already have a checkout, use its root directory.
+
+   ```sh
+   git clone https://github.com/kodekraft/wardrobe.git
+   cd wardrobe
+   npm ci
+   ```
+
+2. Start Docker. For a new local database, run the following command once. To reuse the container, run `docker start wardrobe-pg` instead.
+
+   ```sh
+   docker run -d --name wardrobe-pg \
+     -e POSTGRES_PASSWORD=password -e POSTGRES_DB=laravel \
+     -p 127.0.0.1:5432:5432 postgres:18-alpine
+   docker exec wardrobe-pg pg_isready -U postgres
+   ```
+
+   Wait for `accepting connections`. Repeat the readiness check if necessary.
+
+3. Create the local configuration without overwriting an existing file.
+
+   ```sh
+   test -f .env || cp .env.example .env
+   ```
+
+   For the container above, set this value in `.env`.
+
+   ```dotenv
+   DATABASE_URL=postgres://postgres:password@127.0.0.1:5432/laravel
+   ```
+
+4. **Only if `APP_KEY` is empty**, run `cargo run -- key:generate`. Keep an existing key. Replacing it can make encrypted data unreadable.
+
+5. On a new development database, create the tables and seed the two demo accounts. Skip the seed command if they already exist.
+
+   ```sh
+   cargo run -- migrate
+   cargo run -- db:seed
+   npm run dev
+   ```
+
+6. Open [Wardrobe](http://localhost:8000). Sign in with `test@example.com` and `password`. Use demo credentials only on a private development machine.
+
+Choose **Start a capture** and then **Take a shot**. Select a JPEG, PNG or WebP file up to 12 MiB. Wait for **Saved** before you leave. Reopen the session to verify the upload.
+
+## Configuration and privacy
+
+Use [configuration](docs/configuration.md) for automatic local sign-in, storage and database settings. Local capture needs neither Redis nor OpenAI. See [phone testing over HTTPS](docs/development.md#test-with-a-phone) before using `npm run dev:lan`.
+
+The application restricts photos to the session owner. It currently keeps uploaded labels. Read [data retention](docs/data-retention.md) before using personal photos. See [security](SECURITY.md) to report a problem.
+
+## Testing and contributing
+
+Laravel runs tests on isolated database copies. See [testing](docs/testing.md) for permissions and commands. Run `npm run types:check` and `npm run check` for frontend changes.
+
+[Notion](https://app.notion.com/p/44548552fbf7809db40fce8e709dfca7) holds requirements. [Figma](https://www.figma.com/design/gD5lILVUuia37oA45faRQY) holds design proposals. Both may require project access. [GitHub Issues](https://github.com/kodekraft/wardrobe/issues) tracks implementation.
+
+Read [Contributing](CONTRIBUTING.md) for branch, review and documentation rules.
 
 ## License
 
-Laravel for Rust is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+[MIT](LICENSE.md)
