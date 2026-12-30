@@ -65,7 +65,7 @@ Redis is not necessary. Sessions, the cache and the queue use the database.
    docker exec wardrobe-pg pg_isready -U postgres
    ```
 
-4. Copy the example environment file:
+4. If you do not have a `.env` file, copy the example file. If you have one, do not overwrite it, because it holds your `APP_KEY`. Instead, add any keys from `.env.example` that are missing, such as `CAPTURE_DISK=local`.
 
    ```sh
    cp .env.example .env
@@ -77,7 +77,7 @@ Redis is not necessary. Sessions, the cache and the queue use the database.
    DATABASE_URL=postgres://postgres:password@127.0.0.1:5432/laravel
    ```
 
-6. Generate an application key:
+6. If `APP_KEY` in `.env` is empty, generate a key. If it has a value, skip this step. A new key logs out all sessions and makes encrypted values unreadable.
 
    ```sh
    laravel key:generate
