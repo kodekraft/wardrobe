@@ -1,38 +1,176 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+```
+                         ___
+                        /   \
+                        \__  |
+                           \ |
+                  __________\|__________
+                 /                      \
+                /                        \
+               /__________________________\
 
-## About Laravel
+  __      __  _      ___   ___   ___   ___   ___   ___
+  \ \ /\ / / /_\    | _ \ |   \ | _ \ / _ \ | _ ) | __|
+   \ V  V / / _ \   |   / | |) ||   /| (_) || _ \ | _|
+    \_/\_/ /_/ \_\  |_|_\ |___/ |_|_\ \___/ |___/ |___|
 
-Laravel for Rust is a full-stack web framework built for ambitious applications. We believe building software should be a productive, rewarding experience from day one. Laravel gives you everything you need out of the box by handling the foundational pieces of modern web development, such as:
+        snap it once  ·  catalog it automatically  ·  wear it more
+```
 
-- [Simple, fast routing engine](https://laravel.com/rust/docs/routing).
-- Modern frontends in React or Vue with [Inertia](https://laravel.com/rust/docs/inertia).
-- Expressive [request validation](https://laravel.com/rust/docs/validation).
-- Multiple back-ends for [session](https://laravel.com/rust/docs/session) and [cache](https://laravel.com/rust/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/rust/docs/models).
-- Database agnostic [schema migrations](https://laravel.com/rust/docs/migrations).
-- [Robust background job processing](https://laravel.com/rust/docs/queues).
-- [Concurrent task management](https://laravel.com/rust/docs/tasks).
-- [Durable, fault-tolerant workflows](https://laravel.com/rust/docs/workflows).
-- [Real-time event broadcasting](https://laravel.com/rust/docs/broadcasting).
+# Wardrobe
 
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
+Wardrobe is a private catalog for the clothes you own. Take quick photos of each garment and its tags. The app groups the photos, reads the labels and builds a record for each piece. Then use the catalog to decide what to wear, pack, buy, skip, sell or donate.
 
-## Learning Laravel
+The app is built on [Laravel for Rust](https://laravel.com/rust/docs) with an Inertia, React, TypeScript and Tailwind frontend.
 
-Laravel for Rust has extensive and thorough [documentation](https://laravel.com/rust/docs), making it a breeze to get started with the framework. If you're new to Laravel for Rust, start with the [installation guide](https://laravel.com/rust/docs/installation).
+## What it does
+
+- **Capture:** Keep the camera open and take shots in any order. The app saves each shot to private storage before it confirms the shot. If an upload fails, retry it. A retry never makes a duplicate.
+- **Catalog:** The app groups photos by garment and reads brand, size and care labels. Your manual edits always win over extracted values. _(In progress)_
+- **Review:** The app asks you only about uncertain labels or conflicting values. _(Planned)_
+- **Closet and wear log:** Browse your closet on a phone, open a garment and log a wear with Undo. _(Planned)_
+
+Each user sees only their own batches and photos. Another account gets a 404.
+
+The work is tracked in [GitHub Issues](https://github.com/kodekraft/wardrobe/issues). Each issue links to its PRD in Notion.
+
+## Requirements
+
+- Rust 1.99 or later (`rustc --version`)
+- Node.js 22.18+, 24.11+ or 26+ (`node --version`)
+- Docker Desktop, for Postgres
+- The `laravel` CLI. If you do not have it, use `cargo run -- <command>` in its place.
+
+Redis is not necessary. Sessions, the cache and the queue use the database.
+
+## Local setup
+
+1. Clone the repository:
+
+   ```sh
+   git clone https://github.com/kodekraft/wardrobe.git
+   cd wardrobe
+   ```
+
+2. Start Docker Desktop. Then start Postgres 18:
+
+   ```sh
+   docker run -d --name wardrobe-pg \
+     -e POSTGRES_PASSWORD=password -e POSTGRES_DB=laravel \
+     -p 5432:5432 postgres:18-alpine
+   ```
+
+3. Make sure Postgres accepts connections:
+
+   ```sh
+   docker exec wardrobe-pg pg_isready -U postgres
+   ```
+
+4. Copy the example environment file:
+
+   ```sh
+   cp .env.example .env
+   ```
+
+5. In `.env`, set the database URL to match the container:
+
+   ```sh
+   DATABASE_URL=postgres://postgres:password@127.0.0.1:5432/laravel
+   ```
+
+6. Generate an application key:
+
+   ```sh
+   laravel key:generate
+   ```
+
+7. Install the frontend packages:
+
+   ```sh
+   npm install
+   ```
+
+8. Create the tables and the demo accounts:
+
+   ```sh
+   laravel migrate
+   laravel db:seed
+   ```
+
+9. Start the server, the queue worker and Vite together:
+
+   ```sh
+   npm run dev
+   ```
+
+10. Open <http://localhost:8000>.
+
+### Demo accounts
+
+| Email | Password | Use |
+| --- | --- | --- |
+| `test@example.com` | `password` | Main account |
+| `second@example.com` | `password` | Use it to check that one account cannot see another account's photos |
+
+### Photo storage
+
+Photos go to the disk that `CAPTURE_DISK` names. The default is `local`, which writes to `storage/app/private`. The app does not serve this folder publicly. Only the owner can get a photo, through an authorized route.
+
+To use S3 later, enable the `s3` feature in `Cargo.toml`, set the `AWS_*` values and change `CAPTURE_DISK`. You do not have to change the code.
+
+## Tests and checks
+
+Postgres must be running before you run the tests.
+
+```sh
+DATABASE_URL=postgres://postgres:password@127.0.0.1:5432/laravel cargo test
+cargo clippy --all-targets -- -D warnings
+cargo fmt --check
+npm run types:check
+npm run check
+npm run build
+```
+
+To run one group of tests, add a filter, for example `cargo test capture`.
+
+CI runs the same checks against a Postgres 18 service. The workflow is in `.github/workflows/ci.yml`.
+
+## Useful commands
+
+| Command | Result |
+| --- | --- |
+| `laravel route:list` | Lists all routes |
+| `laravel migrate:status` | Shows which migrations have run |
+| `laravel migrate:fresh --seed` | Drops all tables, migrates again and seeds the demo accounts |
+| `laravel queue:work` | Processes queued jobs (`npm run dev` already starts it) |
+| `npm run check:fix` | Fixes frontend lint and format problems |
+
+## Stop or reset the local database
+
+- Stop Postgres and keep the data: `docker stop wardrobe-pg`
+- Start it again: `docker start wardrobe-pg`
+- Delete the container and all of its data: `docker rm -f wardrobe-pg`
+
+## Project layout
+
+| Path | Contents |
+| --- | --- |
+| `src/app.rs` | App configuration, migrations, auth, routing and middleware |
+| `src/routes/` | Web, API and channel routes |
+| `src/http/handlers/` | Request handlers, organized by resource |
+| `src/models/` | Models, with their policies and factories |
+| `src/config/` | Configuration structs, including the capture disk |
+| `database/migrations/` | Forward-only migrations |
+| `resources/js/pages/` | Inertia React pages |
+| `tests/` | HTTP feature tests |
+| `product/` | Product owner and designer role guides |
 
 ## Contributing
 
-We welcome bug reports and feature ideas as [issues](https://github.com/laravel/rust/issues). This repository doesn't accept pull requests from outside contributors. Instead, once the Laravel team approves an issue, an agent makes the change and opens the pull request. To learn what makes a good issue and what happens after you open one, check out the [contribution guide](CONTRIBUTING.md).
-
-## Code of Conduct
-
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
-
-## Security Vulnerabilities
-
-Please review [our security policy](https://github.com/laravel/rust/security/policy) on how to report security vulnerabilities.
+- Make one branch for each issue, from `main`. Open a pull request that closes the issue.
+- After the pull request merges or closes, delete the branch on GitHub and on your machine.
+- Before you open a pull request, run all the checks in [Tests and checks](#tests-and-checks).
+- Read `AGENTS.md` for code conventions and the writing standard.
 
 ## License
 
-Laravel for Rust is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+This project uses the MIT license. See `LICENSE.md`.
