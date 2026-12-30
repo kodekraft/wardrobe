@@ -12,6 +12,10 @@ export interface SharedProps {
 export interface CaptureBatch {
     id: number;
     user_id: number;
+    expected_photos: number | null;
+    done_at: string | null;
+    completed_at: string | null;
+    ready_for_cataloging_at: string | null;
     created_at: string;
     updated_at: string;
     photos_count?: number;

@@ -1,11 +1,12 @@
 import { http } from '@inertiajs/react';
 
-import type { Photo } from '@/types/models';
+import type { CaptureBatch, Photo } from '@/types/models';
 
 export const MAX_UPLOAD_BYTES = 12 * 1024 * 1024;
 
 const UPLOAD_TIMEOUT_MS = 60_000;
 const REMOVE_TIMEOUT_MS = 15_000;
+const FINISH_TIMEOUT_MS = 15_000;
 const MAX_ATTEMPTS = 3;
 const BACKOFF_BASE_MS = 1_000;
 const BACKOFF_CAP_MS = 8_000;
@@ -53,11 +54,28 @@ export async function removeShot(batchId: number, clientKey: string): Promise<vo
     });
 }
 
+// Done is idempotent on the server, so a lost response is safe to send again...
+export async function finishBatch(batchId: number, clientKeys: string[]): Promise<CaptureBatch> {
+    const response = await http.getClient().request({
+        method: 'post',
+        url: `/capture-batches/${batchId}/completion`,
+        data: { client_keys: clientKeys },
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(FINISH_TIMEOUT_MS),
+    });
+
+    return JSON.parse(response.data) as CaptureBatch;
+}
+
 export function describeFailure(error: unknown): UploadFailure {
     const status = responseStatus(error);
 
     if (status === 422) {
         return { error: firstValidationError(error), retryable: false };
+    }
+
+    if (status === 409) {
+        return { error: 'This capture is finished, so the shot cannot change.', retryable: false };
     }
 
     if (status === 404 || status === 413) {
@@ -96,7 +114,7 @@ function fileName(shot: ShotUpload): string {
     return `shot-${shot.position}.jpg`;
 }
 
-function isTransient(error: unknown): boolean {
+export function isTransient(error: unknown): boolean {
     const status = responseStatus(error);
 
     return status === undefined || status === 408 || status === 429 || status >= 500;
