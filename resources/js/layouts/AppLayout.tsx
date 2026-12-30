@@ -1,6 +1,7 @@
 import { Form, Link, usePage } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 
+import UploadStatus from '@/components/UploadStatus';
 import type { SharedProps } from '@/types/models';
 
 export default function AppLayout({ children }: { children: ReactNode }) {
@@ -20,7 +21,10 @@ export default function AppLayout({ children }: { children: ReactNode }) {
                     </Form>
                 )}
             </header>
-            <main className="mx-auto max-w-xl p-4">{children}</main>
+            <main className="mx-auto max-w-xl p-4">
+                <UploadStatus />
+                {children}
+            </main>
         </div>
     );
 }

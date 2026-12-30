@@ -1,9 +1,25 @@
-import { Head } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent } from 'react';
 
 import { takeFrame, useCamera } from '@/capture/camera';
-import { MAX_UPLOAD_BYTES, describeFailure, isAbort, removeShot, uploadWithRetries } from '@/capture/uploads';
+import {
+    finish,
+    forget,
+    hold,
+    keep,
+    preview,
+    progressFor,
+    release,
+    retry,
+    snapshot,
+    untilKept,
+    useOutbox,
+} from '@/capture/outbox';
+import type { OutboxState } from '@/capture/outbox';
+import { useRefreshOnSave } from '@/capture/refresh';
+import { count, deviceSummary, serverSummary } from '@/capture/summary';
+import { removeShot } from '@/capture/uploads';
 import AppLayout from '@/layouts/AppLayout';
 import type { CaptureBatch, Photo } from '@/types/models';
 
@@ -15,153 +31,150 @@ interface Props {
 interface Shot {
     clientKey: string;
     position: number;
-    status: 'saving' | 'saved' | 'failed' | 'removing';
-    photo?: Photo;
-    file?: Blob;
     previewUrl?: string;
-    error?: string;
-    retryable?: boolean;
+    removing?: boolean;
 }
 
-type UploadOutcome = 'saved' | 'failed' | 'cancelled';
+type ShotStatus = 'saving' | 'waiting' | 'saved' | 'failed' | 'removing';
 
-interface RunningUpload {
-    controller: AbortController;
-    done: Promise<UploadOutcome>;
+interface ShotView {
+    status: ShotStatus;
+    error?: string;
+    retryable?: boolean;
 }
 
 const ACCEPTED_TYPES = 'image/jpeg,image/png,image/webp';
 
 export default function Show({ batch, photos }: Props) {
+    const outbox = useOutbox();
+    const progress = progressFor(outbox, batch.id);
+
+    if (batch.done_at || progress.finishing) {
+        return <FinishedCapture batch={batch} photos={photos} />;
+    }
+
+    return <CaptureSession batch={batch} photos={photos} />;
+}
+
+function CaptureSession({ batch, photos }: Props) {
+    const outbox = useOutbox();
     const [shots, setShots] = useState<Shot[]>(() => photos.map(savedShot));
+    const [serverKeys] = useState(() => new Set(photos.map((photo) => photo.client_key)));
+    const [hydrated, setHydrated] = useState(false);
+    const [adding, setAdding] = useState(0);
+    const [finishing, setFinishing] = useState(false);
     const [notice, setNotice] = useState<string>();
     const [retaking, setRetaking] = useState(false);
     const video = useRef<HTMLVideoElement>(null);
     const library = useRef<HTMLInputElement>(null);
     const strip = useRef<HTMLOListElement>(null);
     const nextPosition = useRef(Math.max(0, ...photos.map((photo) => photo.position)) + 1);
-    const running = useRef(new Map<string, RunningUpload>());
     const previews = useRef(new Set<string>());
     const capturing = useRef(false);
     const camera = useCamera(video);
 
-    const saved = shots.filter((shot) => shot.status === 'saved').length;
+    const views = shots.map((shot) => viewOf(shot, outbox, serverKeys));
+    const saved = views.filter((view) => view.status === 'saved').length;
     const unsaved = shots.length - saved;
-    const isSaving = shots.some((shot) => shot.status === 'saving' || shot.status === 'removing');
+    const blocked = views.some(
+        (view) => view.status === 'removing' || (view.status === 'failed' && view.retryable === false),
+    );
+    const canFinish = hydrated && adding === 0 && shots.length > 0 && !blocked && !finishing;
     const last = shots.at(-1);
+    const finishError = progressFor(outbox, batch.id).finishError;
 
+    // Shots left on the device by an earlier visit join the strip once the outbox has loaded...
     useEffect(() => {
-        if (!isSaving) {
+        if (!outbox.ready || hydrated) {
             return;
         }
 
-        const warn = (event: BeforeUnloadEvent) => event.preventDefault();
-        window.addEventListener('beforeunload', warn);
+        const show = (clientKey: string, blob: Blob) => {
+            const previewUrl = URL.createObjectURL(blob);
+            previews.current.add(previewUrl);
+            setShots((current) =>
+                current.map((shot) => (shot.clientKey === clientKey ? { ...shot, previewUrl } : shot)),
+            );
+        };
 
-        return () => window.removeEventListener('beforeunload', warn);
-    }, [isSaving]);
+        const pending = [...outbox.shots.values()].filter(
+            (shot) => shot.batchId === batch.id && !serverKeys.has(shot.clientKey),
+        );
+
+        nextPosition.current = Math.max(nextPosition.current, ...pending.map((shot) => shot.position + 1));
+        setShots((current) =>
+            [...current, ...pending.map((shot) => ({ clientKey: shot.clientKey, position: shot.position }))].sort(
+                (a, b) => a.position - b.position,
+            ),
+        );
+        setHydrated(true);
+
+        for (const shot of pending) {
+            void preview(shot.clientKey).then((blob) => {
+                if (blob) {
+                    show(shot.clientKey, blob);
+                }
+            });
+        }
+    }, [outbox.ready, outbox.shots, hydrated, batch.id, serverKeys]);
 
     useEffect(() => {
         const urls = previews.current;
-        const uploads = running.current;
 
-        return () => {
-            uploads.forEach((upload) => upload.controller.abort());
-            urls.forEach((url) => URL.revokeObjectURL(url));
-        };
+        return () => urls.forEach((url) => URL.revokeObjectURL(url));
     }, []);
 
     useEffect(() => {
         strip.current?.scrollTo({ left: strip.current.scrollWidth, behavior: 'smooth' });
     }, [shots.length]);
 
-    function update(clientKey: string, changes: Partial<Shot>) {
-        setShots((current) => current.map((shot) => (shot.clientKey === clientKey ? { ...shot, ...changes } : shot)));
+    function mark(clientKey: string, removing: boolean) {
+        setShots((current) => current.map((shot) => (shot.clientKey === clientKey ? { ...shot, removing } : shot)));
     }
 
-    function add(files: Blob[]) {
-        const added = files.map((file): Shot => {
-            const previewUrl = URL.createObjectURL(file);
-            previews.current.add(previewUrl);
+    // Each shot is on the device before it appears, so a reload cannot lose it...
+    async function add(files: Blob[]) {
+        setAdding((current) => current + files.length);
 
-            return { clientKey: uuid(), position: nextPosition.current++, status: 'saving', file, previewUrl };
-        });
+        try {
+            for (const file of files) {
+                const clientKey = uuid();
+                const position = nextPosition.current++;
+                const kept = await keep({ clientKey, batchId: batch.id, position, blob: file });
+                const previewUrl = URL.createObjectURL(kept.preview);
+                previews.current.add(previewUrl);
 
-        setShots((current) => [...current, ...added]);
-        added.forEach(start);
-    }
-
-    function start(shot: Shot) {
-        if (!shot.file) {
-            return;
+                setShots((current) => [...current, { clientKey, position, previewUrl }]);
+                setAdding((current) => current - 1);
+            }
+        } catch {
+            setAdding(0);
+            setNotice('The shot could not be kept. Try again.');
         }
-
-        if (shot.file.size > MAX_UPLOAD_BYTES) {
-            update(shot.clientKey, { status: 'failed', error: 'This file is larger than 12 MiB.', retryable: false });
-
-            return;
-        }
-
-        const controller = new AbortController();
-        const upload = { batchId: batch.id, clientKey: shot.clientKey, position: shot.position, file: shot.file };
-
-        const done = uploadWithRetries(upload, controller.signal).then(
-            (photo): UploadOutcome => {
-                if (!controller.signal.aborted) {
-                    update(shot.clientKey, { status: 'saved', photo, file: undefined, error: undefined });
-                    forgetPreview(shot.previewUrl);
-                }
-
-                return 'saved';
-            },
-            (error: unknown): UploadOutcome => {
-                if (isAbort(error)) {
-                    return 'cancelled';
-                }
-
-                if (!controller.signal.aborted) {
-                    update(shot.clientKey, { status: 'failed', ...describeFailure(error) });
-                }
-
-                return 'failed';
-            },
-        );
-
-        running.current.set(shot.clientKey, { controller, done });
-        void done.finally(() => running.current.delete(shot.clientKey));
-    }
-
-    function retry(shot: Shot) {
-        update(shot.clientKey, { status: 'saving', error: undefined });
-        start(shot);
     }
 
     // The server may hold a shot whose response never arrived, so every removal asks it to delete the key...
     async function remove(shot: Shot): Promise<boolean> {
-        const rejected = shot.status === 'failed' && shot.retryable === false;
+        const local = snapshot().shots.get(shot.clientKey);
+        const neverSent = local?.status === 'failed' && local.retryable === false && !serverKeys.has(shot.clientKey);
         setNotice(undefined);
-        update(shot.clientKey, { status: 'removing' });
+        mark(shot.clientKey, true);
 
-        const upload = running.current.get(shot.clientKey);
-        upload?.controller.abort();
-        const outcome = upload ? await upload.done : shot.status;
+        await hold(shot.clientKey);
 
         try {
-            if (!rejected) {
+            if (!neverSent) {
                 await removeShot(batch.id, shot.clientKey);
             }
         } catch {
-            const restored = outcome === 'saved' ? 'saved' : 'failed';
-            update(shot.clientKey, {
-                status: restored,
-                error: restored === 'failed' ? 'Upload stopped.' : undefined,
-                retryable: true,
-            });
+            release(shot.clientKey);
+            mark(shot.clientKey, false);
             setNotice('Could not remove the shot. Check your connection, then try again.');
 
             return false;
         }
 
+        await forget(shot.clientKey);
         setShots((current) => current.filter((item) => item.clientKey !== shot.clientKey));
         forgetPreview(shot.previewUrl);
 
@@ -173,7 +186,7 @@ export default function Show({ batch, photos }: Props) {
     }
 
     function undo() {
-        if (last && last.status !== 'removing') {
+        if (last && !last.removing) {
             setRetaking(false);
             void remove(last).then(setRetaking);
         }
@@ -188,7 +201,8 @@ export default function Show({ batch, photos }: Props) {
         setNotice(undefined);
 
         try {
-            add([await takeFrame(video.current)]);
+            const frame = await takeFrame(video.current);
+            await add([frame]);
             setRetaking(false);
         } catch (error) {
             setNotice(error instanceof Error ? error.message : 'The shot could not be taken.');
@@ -203,8 +217,35 @@ export default function Show({ batch, photos }: Props) {
 
         if (files.length > 0) {
             setNotice(undefined);
-            add(files);
+            void add(files);
         }
+    }
+
+    // Done leaves only after every shot is on the device or the server. Uploads continue on the next page...
+    async function done() {
+        if (!canFinish) {
+            return;
+        }
+
+        setFinishing(true);
+        setNotice(undefined);
+
+        await finish(
+            batch.id,
+            shots.map((shot) => shot.clientKey),
+        );
+        await untilKept(batch.id);
+
+        const rejected = progressFor(snapshot(), batch.id).finishError;
+
+        if (rejected) {
+            setFinishing(false);
+            setNotice(rejected);
+
+            return;
+        }
+
+        router.visit('/capture-batches');
     }
 
     function forgetPreview(url: string | undefined) {
@@ -224,6 +265,14 @@ export default function Show({ batch, photos }: Props) {
                     {saved} {saved === 1 ? 'shot' : 'shots'} saved
                     {unsaved > 0 && ` · ${unsaved} not saved yet`}
                 </p>
+                <button
+                    type="button"
+                    disabled={!canFinish}
+                    onClick={() => void done()}
+                    className="rounded bg-[#1b1b18] px-4 py-2 text-sm text-white disabled:opacity-40"
+                >
+                    {finishing ? 'Finishing…' : 'Done'}
+                </button>
             </div>
 
             <p className="mb-3 text-sm text-[#706f6c]">
@@ -262,7 +311,8 @@ export default function Show({ batch, photos }: Props) {
             <div className="mb-3 grid grid-cols-3 items-center gap-2">
                 <button
                     type="button"
-                    className={`rounded border px-3 py-2 text-sm ${
+                    disabled={!hydrated || finishing}
+                    className={`rounded border px-3 py-2 text-sm disabled:opacity-40 ${
                         camera.state.status === 'unavailable'
                             ? 'border-[#1b1b18] bg-[#1b1b18] text-white'
                             : 'border-[#19140035]'
@@ -274,7 +324,7 @@ export default function Show({ batch, photos }: Props) {
                 <button
                     type="button"
                     aria-label={retaking ? 'Retake shot' : 'Take shot'}
-                    disabled={camera.state.status !== 'live'}
+                    disabled={camera.state.status !== 'live' || !hydrated || finishing}
                     onClick={() => void capture()}
                     className="mx-auto flex size-16 items-center justify-center rounded-full border-4 border-[#1b1b18] bg-white disabled:opacity-40"
                 >
@@ -282,7 +332,7 @@ export default function Show({ batch, photos }: Props) {
                 </button>
                 <button
                     type="button"
-                    disabled={!last || last.status === 'removing'}
+                    disabled={!last || last.removing || finishing}
                     onClick={undo}
                     className="rounded border border-[#19140035] px-3 py-2 text-sm disabled:opacity-40"
                 >
@@ -300,40 +350,110 @@ export default function Show({ batch, photos }: Props) {
                 />
             </div>
 
-            {(notice || retaking) && (
+            {(notice || finishError || retaking || finishing || blocked) && (
                 <p className="mb-3 text-sm" role="status">
-                    {notice ?? 'Last shot removed. Take the shot again.'}
+                    {notice ??
+                        finishError ??
+                        (finishing
+                            ? 'Uploading the shots this device cannot keep. Keep this page open.'
+                            : blocked
+                              ? 'Discard the shots that cannot be saved, then choose Done.'
+                              : 'Last shot removed. Take the shot again.')}
                 </p>
             )}
 
             <ol ref={strip} aria-label="Recent shots" className="flex snap-x gap-2 overflow-x-auto pb-2">
-                {shots.map((shot, index) => (
-                    <li key={shot.clientKey} className="relative w-28 shrink-0 snap-end">
+                {shots.map((shot, index) => {
+                    const view = views[index];
+
+                    return (
+                        <li key={shot.clientKey} className="relative w-28 shrink-0 snap-end">
+                            <img
+                                src={shot.previewUrl ?? `/capture-batches/${batch.id}/photos/${shot.clientKey}`}
+                                alt={`Shot ${index + 1}${view.status === 'saved' ? '' : ', not saved yet'}`}
+                                loading="lazy"
+                                decoding="async"
+                                className={`aspect-square w-full rounded object-cover ${view.status === 'saved' ? '' : 'opacity-50'}`}
+                            />
+                            <span className="absolute top-1 left-1 rounded bg-white/80 px-1 text-xs">
+                                {index + 1} · {statusLabel(view.status)}
+                            </span>
+                            {view.status === 'failed' && (
+                                <div className="absolute inset-x-1 bottom-1 flex flex-col gap-1 rounded bg-white/90 p-1 text-xs">
+                                    <span className="text-red-700">{view.error}</span>
+                                    <div className="flex gap-2">
+                                        {view.retryable && (
+                                            <button
+                                                type="button"
+                                                className="underline"
+                                                onClick={() => retry(shot.clientKey)}
+                                            >
+                                                Retry
+                                            </button>
+                                        )}
+                                        <button type="button" className="underline" onClick={() => void remove(shot)}>
+                                            Discard
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
+                        </li>
+                    );
+                })}
+            </ol>
+        </AppLayout>
+    );
+}
+
+function FinishedCapture({ batch, photos }: Props) {
+    const outbox = useOutbox();
+    const progress = progressFor(outbox, batch.id);
+    const unsendable = [...outbox.shots.values()].filter(
+        (shot) => shot.batchId === batch.id && shot.status === 'failed' && !shot.retryable,
+    );
+
+    useRefreshOnSave(['batch', 'photos']);
+
+    return (
+        <AppLayout>
+            <Head title="Capture" />
+
+            <div className="mb-3 flex items-center justify-between gap-4">
+                <h1 className="text-lg font-medium">Capture finished</h1>
+                <Link href="/capture-batches" className="text-sm underline underline-offset-4">
+                    All captures
+                </Link>
+            </div>
+
+            <p className="mb-3 text-sm" role="status">
+                {[serverSummary(batch, photos.length), deviceSummary(progress, outbox.online)]
+                    .filter(Boolean)
+                    .join(' · ')}
+            </p>
+
+            {unsendable.length > 0 && (
+                <p className="mb-3 text-sm text-red-700">
+                    {count(unsendable.length, 'shot')} cannot be added to this capture.{' '}
+                    <button
+                        type="button"
+                        className="underline"
+                        onClick={() => unsendable.forEach((shot) => void forget(shot.clientKey))}
+                    >
+                        Discard
+                    </button>
+                </p>
+            )}
+
+            <ol aria-label="Stored shots" className="grid grid-cols-3 gap-2">
+                {photos.map((photo, index) => (
+                    <li key={photo.client_key}>
                         <img
-                            src={shot.previewUrl ?? `/capture-batches/${batch.id}/photos/${shot.clientKey}`}
-                            alt={`Shot ${index + 1}${shot.status === 'saved' ? '' : ', not saved yet'}`}
+                            src={`/capture-batches/${batch.id}/photos/${photo.client_key}`}
+                            alt={`Shot ${index + 1}`}
                             loading="lazy"
                             decoding="async"
-                            className={`aspect-square w-full rounded object-cover ${shot.status === 'saved' ? '' : 'opacity-50'}`}
+                            className="aspect-square w-full rounded object-cover"
                         />
-                        <span className="absolute top-1 left-1 rounded bg-white/80 px-1 text-xs">
-                            {index + 1} · {statusLabel(shot)}
-                        </span>
-                        {shot.status === 'failed' && (
-                            <div className="absolute inset-x-1 bottom-1 flex flex-col gap-1 rounded bg-white/90 p-1 text-xs">
-                                <span className="text-red-700">{shot.error}</span>
-                                <div className="flex gap-2">
-                                    {shot.retryable && shot.file && (
-                                        <button type="button" className="underline" onClick={() => retry(shot)}>
-                                            Retry
-                                        </button>
-                                    )}
-                                    <button type="button" className="underline" onClick={() => void remove(shot)}>
-                                        Discard
-                                    </button>
-                                </div>
-                            </div>
-                        )}
                     </li>
                 ))}
             </ol>
@@ -341,14 +461,45 @@ export default function Show({ batch, photos }: Props) {
     );
 }
 
-function savedShot(photo: Photo): Shot {
-    return { clientKey: photo.client_key, position: photo.position, status: 'saved', photo };
+function viewOf(shot: Shot, outbox: OutboxState, serverKeys: ReadonlySet<string>): ShotView {
+    if (shot.removing) {
+        return { status: 'removing' };
+    }
+
+    const local = outbox.shots.get(shot.clientKey);
+
+    if (local) {
+        switch (local.status) {
+            case 'failed':
+                return { status: 'failed', error: local.error, retryable: local.retryable };
+            case 'held':
+                return { status: 'removing' };
+            default:
+                return { status: outbox.online ? 'saving' : 'waiting' };
+        }
+    }
+
+    if (outbox.saved.has(shot.clientKey) || serverKeys.has(shot.clientKey)) {
+        return { status: 'saved' };
+    }
+
+    if (!outbox.ready) {
+        return { status: 'saving' };
+    }
+
+    return { status: 'failed', error: 'This shot is no longer on this device.', retryable: false };
 }
 
-function statusLabel(shot: Shot): string {
-    switch (shot.status) {
+function savedShot(photo: Photo): Shot {
+    return { clientKey: photo.client_key, position: photo.position };
+}
+
+function statusLabel(status: ShotStatus): string {
+    switch (status) {
         case 'saving':
             return 'Saving…';
+        case 'waiting':
+            return 'Waiting';
         case 'saved':
             return 'Saved';
         case 'failed':

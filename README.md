@@ -5,7 +5,7 @@
 [![Rust 1.99 or later](https://img.shields.io/badge/Rust-1.99%2B-152622)](Cargo.toml)
 [![Laravel for Rust 0.7](https://img.shields.io/badge/Laravel_for_Rust-0.7-075B49)](Cargo.toml)
 
-Wardrobe is a private catalog for your clothes. Start a capture session and keep the camera open. Photograph each garment and its labels in any order, or import photos from your library. Reopen the session to see your saved photos.
+Wardrobe is a private catalog for your clothes. Start a capture session and keep the camera open. Photograph each garment and its labels in any order, or import photos from your library. Unsent shots stay on the device until the server stores them. Choose **Done** to queue the batch for cataloging.
 
 **Current milestone — private capture.** You can use it without an OpenAI key. Automatic cataloging, outfit decisions and wear tracking are planned.
 
@@ -33,9 +33,9 @@ Wardrobe is a private catalog for your clothes. Start a capture session and keep
 
 | Workflow | Available in this branch | Planned work |
 | --- | --- | --- |
-| Capture | [Sign in, create a session and save photos](https://github.com/kodekraft/wardrobe/issues/1). [Keep the camera open, import several files and undo the last shot](https://github.com/kodekraft/wardrobe/issues/2) | [Offline recovery](https://github.com/kodekraft/wardrobe/issues/3) |
-| Storage | Private photos, ordered positions, retries with the same upload key and deletion on **Undo last** | [Temporary label cleanup](https://github.com/kodekraft/wardrobe/issues/7) |
-| Catalog | Browse saved shots by session | [Group garments](https://github.com/kodekraft/wardrobe/issues/4), [read labels](https://github.com/kodekraft/wardrobe/issues/5), [enhance front photos](https://github.com/kodekraft/wardrobe/issues/20) |
+| Capture | [Sign in, create a session and save photos](https://github.com/kodekraft/wardrobe/issues/1). [Keep the camera open, import several files and undo the last shot](https://github.com/kodekraft/wardrobe/issues/2). [Keep unsent shots on the device, resume uploads and finish with **Done**](https://github.com/kodekraft/wardrobe/issues/3) | — |
+| Storage | Private photos, ordered positions, retries with the same upload key and deletion on **Undo last**. Unsent shots wait in browser storage, up to 512 MB | [Temporary label cleanup](https://github.com/kodekraft/wardrobe/issues/7) |
+| Catalog | Browse saved shots by session. Each complete batch is queued once. The job only marks the batch ready, with no AI call | [Group garments](https://github.com/kodekraft/wardrobe/issues/4), [read labels](https://github.com/kodekraft/wardrobe/issues/5), [enhance front photos](https://github.com/kodekraft/wardrobe/issues/20) |
 | Review | — | [Resolve uncertain matches](https://github.com/kodekraft/wardrobe/issues/6) |
 | Closet | — | [Browse pieces](https://github.com/kodekraft/wardrobe/issues/8), [resume browsing](https://github.com/kodekraft/wardrobe/issues/9), [view details](https://github.com/kodekraft/wardrobe/issues/10), [log a wear and undo it](https://github.com/kodekraft/wardrobe/issues/11) |
 | AI settings | — | [Choose models by function](https://github.com/kodekraft/wardrobe/issues/16), [check access](https://github.com/kodekraft/wardrobe/issues/17) |
@@ -50,15 +50,16 @@ These Figma screenshots show proposed workflows with sample garments. The curren
 
 ## Architecture
 
-[Laravel for Rust](https://laravel.com/rust/docs) serves Inertia pages built with React, TypeScript and Tailwind CSS. PostgreSQL stores account and session data. The capture disk stores image files.
+[Laravel for Rust](https://laravel.com/rust/docs) serves Inertia pages built with React, TypeScript and Tailwind CSS. PostgreSQL stores account, session and batch data and the job queue. The capture disk stores image files. The browser keeps unsent shots in IndexedDB.
 
 ```mermaid
 flowchart LR
     UI[Browser] --> App[Laravel for Rust]
     App --> DB[(PostgreSQL)]
     App --> Files[Private photo storage]
-    App -. Planned enrichment .-> Worker[Queue worker]
-    Worker -. Planned .-> AI[OpenAI API]
+    UI --> Local[(Unsent shots in IndexedDB)]
+    App --> Worker[Queue worker]
+    Worker -. Planned enrichment .-> AI[OpenAI API]
 ```
 
 See [architecture and project layout](docs/architecture.md) and the [planned AI pipeline](docs/ai-processing.md).
@@ -110,7 +111,7 @@ Use Rust 1.99 or later, Node.js 24.11+ in the 24.x series, npm and Docker with P
 
 6. Open [Wardrobe](http://localhost:8000). Sign in with `test@example.com` and `password`. Use demo credentials only on a private development machine.
 
-Choose **Start a capture**. Allow camera access, then press the shutter for each shot. The camera stays open between shots. To import files, choose **Library** and select one or more JPEG, PNG or WebP files up to 12 MiB each. To remove the most recent shot, choose **Undo last**. Wait for **Saved** before you leave. Reopen the session to verify the uploads.
+Choose **Start a capture**. Allow camera access, then press the shutter for each shot. The camera stays open between shots. To import files, choose **Library** and select one or more JPEG, PNG or WebP files up to 12 MiB each. To remove the most recent shot, choose **Undo last**. Each shot is kept on the device before it appears in the strip. Uploads resume after a reload or when the connection returns. Choose **Done** when the batch is complete. The list of sessions shows stored, pending and failed shots. After **Done**, the batch accepts no new shots and **Undo last** is no longer available.
 
 ## Configuration and privacy
 
