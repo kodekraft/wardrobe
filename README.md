@@ -1,3 +1,16 @@
+# Wardrobe
+
+[![CI](https://github.com/kodekraft/wardrobe/actions/workflows/ci.yml/badge.svg)](https://github.com/kodekraft/wardrobe/actions/workflows/ci.yml)
+[![MIT license](https://img.shields.io/badge/license-MIT-075B49)](LICENSE.md)
+[![Rust 1.99 or later](https://img.shields.io/badge/Rust-1.99%2B-152622)](Cargo.toml)
+[![Laravel for Rust 0.7](https://img.shields.io/badge/Laravel_for_Rust-0.7-075B49)](Cargo.toml)
+
+Wardrobe is a private catalog for your clothes. Start a capture session, photograph each garment and its labels, then reopen the session to see your saved photos.
+
+**Current milestone — private capture.** You can use it without an OpenAI key. Automatic cataloging, outfit decisions and wear tracking are planned.
+
+[Quick start](#quick-start) · [Feature status](#feature-status) · [Testing](docs/testing.md) · [Troubleshooting](docs/troubleshooting.md)
+
 ```
                          ___
                         /   \
@@ -13,178 +26,106 @@
    \ V  V / / _ \   |   / | |) ||   /| (_) || _ \ | _|
     \_/\_/ /_/ \_\  |_|_\ |___/ |_|_\ \___/ |___/ |___|
 
-        snap it once  ·  catalog it automatically  ·  wear it more
+               capture today  ·  build your wardrobe
 ```
 
-# Wardrobe
+## Feature status
 
-Wardrobe is a private catalog for the clothes you own. Take quick photos of each garment and its tags. The app groups the photos, reads the labels and builds a record for each piece. Then use the catalog to decide what to wear, pack, buy, skip, sell or donate.
+| Workflow | Available in this branch | Planned work |
+| --- | --- | --- |
+| Capture | [Sign in, create a session and save individual photos](https://github.com/kodekraft/wardrobe/issues/1) | [Continuous camera and multiple files](https://github.com/kodekraft/wardrobe/issues/2), [offline recovery](https://github.com/kodekraft/wardrobe/issues/3) |
+| Storage | Private photos, ordered positions and retries with the same upload key | [Temporary label cleanup](https://github.com/kodekraft/wardrobe/issues/7) |
+| Catalog | Browse saved shots by session | [Group garments](https://github.com/kodekraft/wardrobe/issues/4), [read labels](https://github.com/kodekraft/wardrobe/issues/5), [enhance front photos](https://github.com/kodekraft/wardrobe/issues/20) |
+| Review | — | [Resolve uncertain matches](https://github.com/kodekraft/wardrobe/issues/6) |
+| Closet | — | [Browse pieces](https://github.com/kodekraft/wardrobe/issues/8), [resume browsing](https://github.com/kodekraft/wardrobe/issues/9), [view details](https://github.com/kodekraft/wardrobe/issues/10), [log a wear and undo it](https://github.com/kodekraft/wardrobe/issues/11) |
+| AI settings | — | [Choose models by function](https://github.com/kodekraft/wardrobe/issues/16), [check access](https://github.com/kodekraft/wardrobe/issues/17) |
 
-The app is built on [Laravel for Rust](https://laravel.com/rust/docs) with an Inertia, React, TypeScript and Tailwind frontend.
+## Design previews
 
-## What it does
+These Figma screenshots show proposed workflows with sample garments. The current build uses a browser file picker.
 
-- **Capture:** Keep the camera open and take shots in any order. The app saves each shot to private storage before it confirms the shot. If an upload fails, retry it. A retry never makes a duplicate.
-- **Catalog:** The app groups photos by garment and reads brand, size and care labels. Your manual edits always win over extracted values. _(In progress)_
-- **Review:** The app asks you only about uncertain labels or conflicting values. _(Planned)_
-- **Closet and wear log:** Browse your closet on a phone, open a garment and log a wear with Undo. _(Planned)_
+| [Capture](https://www.figma.com/design/gD5lILVUuia37oA45faRQY?node-id=3-47) | [Review](https://www.figma.com/design/gD5lILVUuia37oA45faRQY?node-id=3-55) | [Closet](https://www.figma.com/design/gD5lILVUuia37oA45faRQY?node-id=12-80) |
+| --- | --- | --- |
+| ![Camera with a strip of recent shots](docs/images/capture.png) | ![Match one label to a jacket or sweatshirt](docs/images/review.png) | ![Closet grid with upload progress](docs/images/closet.png) |
 
-Each user sees only their own batches and photos. Another account gets a 404.
+## Architecture
 
-The work is tracked in [GitHub Issues](https://github.com/kodekraft/wardrobe/issues). Each issue links to its PRD in Notion.
+[Laravel for Rust](https://laravel.com/rust/docs) serves Inertia pages built with React, TypeScript and Tailwind CSS. PostgreSQL stores account and session data. The capture disk stores image files.
 
-## Requirements
+```mermaid
+flowchart LR
+    UI[Browser] --> App[Laravel for Rust]
+    App --> DB[(PostgreSQL)]
+    App --> Files[Private photo storage]
+    App -. Planned enrichment .-> Worker[Queue worker]
+    Worker -. Planned .-> AI[OpenAI API]
+```
 
-- Rust 1.99 or later (`rustc --version`)
-- Node.js 22.18+, 24.11+ or 26+ (`node --version`)
-- Docker Desktop, for Postgres
-- The `laravel` CLI. If you do not have it, use `cargo run -- <command>` in its place.
+See [architecture and project layout](docs/architecture.md) and the [planned AI pipeline](docs/ai-processing.md).
 
-Redis is not necessary. Sessions, the cache and the queue use the database.
+## Quick start
 
-## Local setup
+Use Rust 1.99 or later, Node.js 24.11+ in the 24.x series, npm and Docker with PostgreSQL 18. See [supported versions and alternatives](docs/development.md). Run the commands in a POSIX shell.
 
-1. Clone the repository:
+1. Clone the repository. If you already have a checkout, use its root directory.
 
    ```sh
    git clone https://github.com/kodekraft/wardrobe.git
    cd wardrobe
+   npm ci
    ```
 
-2. Start Docker Desktop. Then start Postgres 18:
+2. Start Docker. For a new local database, run the following command once. To reuse the container, run `docker start wardrobe-pg` instead.
 
    ```sh
    docker run -d --name wardrobe-pg \
      -e POSTGRES_PASSWORD=password -e POSTGRES_DB=laravel \
-     -p 5432:5432 postgres:18-alpine
-   ```
-
-3. Make sure Postgres accepts connections:
-
-   ```sh
+     -p 127.0.0.1:5432:5432 postgres:18-alpine
    docker exec wardrobe-pg pg_isready -U postgres
    ```
 
-4. If you do not have a `.env` file, copy the example file. If you have one, do not overwrite it, because it holds your `APP_KEY`. Instead, add any keys from `.env.example` that are missing, such as `CAPTURE_DISK=local`.
+   Wait for `accepting connections`. Repeat the readiness check if necessary.
+
+3. Create the local configuration without overwriting an existing file.
 
    ```sh
-   cp .env.example .env
+   test -f .env || cp .env.example .env
    ```
 
-5. In `.env`, set the database URL to match the container:
+   For the container above, set this value in `.env`.
 
-   ```sh
+   ```dotenv
    DATABASE_URL=postgres://postgres:password@127.0.0.1:5432/laravel
    ```
 
-6. If `APP_KEY` in `.env` is empty, generate a key. If it has a value, skip this step. A new key logs out all sessions and makes encrypted values unreadable.
+4. **Only if `APP_KEY` is empty**, run `cargo run -- key:generate`. Keep an existing key. Replacing it can make encrypted data unreadable.
+
+5. On a new development database, create the tables and seed the two demo accounts. Skip the seed command if they already exist.
 
    ```sh
-   laravel key:generate
-   ```
-
-7. Install the frontend packages:
-
-   ```sh
-   npm install
-   ```
-
-8. Create the tables and the demo accounts:
-
-   ```sh
-   laravel migrate
-   laravel db:seed
-   ```
-
-9. Start the server, the queue worker and Vite together:
-
-   ```sh
+   cargo run -- migrate
+   cargo run -- db:seed
    npm run dev
    ```
 
-10. Open <http://localhost:8000>. If `AUTO_LOGIN_EMAIL` is set, you go directly to your capture batches.
+6. Open [Wardrobe](http://localhost:8000). Sign in with `test@example.com` and `password`. Use demo credentials only on a private development machine.
 
-### Automatic sign-in
+Choose **Start a capture** and then **Take a shot**. Select a JPEG, PNG or WebP file up to 12 MiB. Wait for **Saved** before you leave. Reopen the session to verify the upload.
 
-You are the only user, so the app can sign you in automatically. Set this value in `.env`:
+## Configuration and privacy
 
-```sh
-AUTO_LOGIN_EMAIL=test@example.com
-```
+Use [configuration](docs/configuration.md) for automatic local sign-in, storage and database settings. Local capture needs neither Redis nor OpenAI. See [phone testing over HTTPS](docs/development.md#test-with-a-phone) before using `npm run dev:lan`.
 
-The app then signs in that account on each visit and hides **Log out**. Automatic sign-in works only when `APP_ENV` is `local` (or `testing`). In any other environment, the app ignores the value and requires login.
+The application restricts photos to the session owner. It currently keeps uploaded labels. Read [data retention](docs/data-retention.md) before using personal photos. See [security](SECURITY.md) to report a problem.
 
-To require login again, make the value empty and restart `npm run dev`.
+## Testing and contributing
 
-Accounts and owner checks stay active. Each batch still belongs to one account, so you can turn on login later without a data change.
+Laravel runs tests on isolated database copies. See [testing](docs/testing.md) for permissions and commands. Run `npm run types:check` and `npm run check` for frontend changes.
 
-### Demo accounts
+[Notion](https://app.notion.com/p/44548552fbf7809db40fce8e709dfca7) holds requirements. [Figma](https://www.figma.com/design/gD5lILVUuia37oA45faRQY) holds design proposals. Both may require project access. [GitHub Issues](https://github.com/kodekraft/wardrobe/issues) tracks implementation.
 
-| Email | Password | Use |
-| --- | --- | --- |
-| `test@example.com` | `password` | Main account. Use it for `AUTO_LOGIN_EMAIL`. |
-| `second@example.com` | `password` | Use it to check that one account cannot see another account's photos. Make `AUTO_LOGIN_EMAIL` empty first. |
-
-### Photo storage
-
-Photos go to the disk that `CAPTURE_DISK` names. The default is `local`, which writes to `storage/app/private`. The app does not serve this folder publicly. Only the owner can get a photo, through an authorized route.
-
-To use S3 later, enable the `s3` feature in `Cargo.toml`, set the `AWS_*` values and change `CAPTURE_DISK`. You do not have to change the code.
-
-## Tests and checks
-
-Postgres must be running before you run the tests.
-
-```sh
-DATABASE_URL=postgres://postgres:password@127.0.0.1:5432/laravel cargo test
-cargo clippy --all-targets -- -D warnings
-cargo fmt --check
-npm run types:check
-npm run check
-npm run build
-```
-
-To run one group of tests, add a filter, for example `cargo test capture`.
-
-CI runs the same checks against a Postgres 18 service. The workflow is in `.github/workflows/ci.yml`.
-
-## Useful commands
-
-| Command | Result |
-| --- | --- |
-| `laravel route:list` | Lists all routes |
-| `laravel migrate:status` | Shows which migrations have run |
-| `laravel migrate:fresh --seed` | Drops all tables, migrates again and seeds the demo accounts |
-| `laravel queue:work` | Processes queued jobs (`npm run dev` already starts it) |
-| `npm run check:fix` | Fixes frontend lint and format problems |
-
-## Stop or reset the local database
-
-- Stop Postgres and keep the data: `docker stop wardrobe-pg`
-- Start it again: `docker start wardrobe-pg`
-- Delete the container and all of its data: `docker rm -f wardrobe-pg`
-
-## Project layout
-
-| Path | Contents |
-| --- | --- |
-| `src/app.rs` | App configuration, migrations, auth, routing and middleware |
-| `src/routes/` | Web, API and channel routes |
-| `src/http/handlers/` | Request handlers, organized by resource |
-| `src/models/` | Models, with their policies and factories |
-| `src/config/` | Configuration structs, including the capture disk |
-| `database/migrations/` | Forward-only migrations |
-| `resources/js/pages/` | Inertia React pages |
-| `tests/` | HTTP feature tests |
-| `product/` | Product owner and designer role guides |
-
-## Contributing
-
-- Make one branch for each issue, from `main`. Open a pull request that closes the issue.
-- After the pull request merges or closes, delete the branch on GitHub and on your machine.
-- Before you open a pull request, run all the checks in [Tests and checks](#tests-and-checks).
-- Read `AGENTS.md` for code conventions and the writing standard.
+Read [Contributing](CONTRIBUTING.md) for branch, review and documentation rules.
 
 ## License
 
-This project uses the MIT license. See `LICENSE.md`.
+[MIT](LICENSE.md)

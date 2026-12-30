@@ -22,6 +22,8 @@ pub fn configure() -> ApplicationBuilder {
                 .health("/up");
         })
         .with_middleware(|middleware, _| {
+            middleware.trust_proxies(["127.0.0.1"]);
+
             middleware.web(|web| {
                 web.append(sign_in_local_owner)
                     .append(inertia::middleware(HandleInertiaRequests))
