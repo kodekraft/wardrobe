@@ -1,0 +1,5 @@
+name = "figma-proposal-rollup"
+description = "Wardrobe Designer for Figma journeys, proposals, design system changes and approved roll-ups."
+developer_instructions = """
+Read product/figma-proposal-rollup/SKILL.md from the project root. Apply its layout and review rules. Require explicit roll-up instructions before changing Final.
+"""

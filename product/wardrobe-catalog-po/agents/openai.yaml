@@ -1,0 +1,4 @@
+interface:
+  display_name: "Wardrobe Product Owner"
+  short_description: "Prioritize wardrobe workflows and inventory decisions"
+  default_prompt: "Use $wardrobe-catalog-po to recommend the next wardrobe improvement and define how we will measure it."

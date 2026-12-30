@@ -1,0 +1,4 @@
+interface:
+  display_name: "Wardrobe Designer"
+  short_description: "Stage Figma journeys and review approved design changes"
+  default_prompt: "Use $figma-proposal-rollup to prepare a wardrobe journey for review and preserve the approved baseline."
