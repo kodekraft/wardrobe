@@ -1,3 +1,4 @@
+pub mod completion;
 pub mod photos;
 
 use laravel::inertia::{self, Page, props};

@@ -8,8 +8,9 @@ use laravel::str::Uuid;
 use laravel::validation::invalid;
 use serde::Deserialize;
 
+use crate::actions::capture_batches::queue_if_complete;
 use crate::config::capture::Capture;
-use crate::models::{CaptureBatch, CaptureBatchPolicy, Photo, User};
+use crate::models::{CaptureBatch, CaptureBatchPolicy, CaptureFinished, Photo, User};
 
 #[derive(Deserialize)]
 pub struct PhotoParams {
@@ -32,8 +33,15 @@ pub async fn store(
     capture_batch: CaptureBatch,
     Valid(input): Valid<StorePhoto>,
 ) -> laravel::Result<Response> {
+    // A replay may be the retry of the last shot after its response was lost, so it also tries to queue the batch...
     if let Some(photo) = find_by_key(&capture_batch, input.client_key).await? {
+        queue_if_complete(capture_batch.id).await?;
+
         return Ok(Json(photo).into_response());
+    }
+
+    if !accepts(&capture_batch, input.client_key) {
+        return Err(CaptureFinished.into());
     }
 
     if position_taken(&capture_batch, input.position).await? {
@@ -51,12 +59,22 @@ pub async fn store(
         .disk(&capture.disk)
         .await?;
 
-    let created = create!(capture_batch.photos() {
-        client_key: input.client_key,
-        position: input.position,
-        path: &path,
-        content_type: content_type,
-        byte_size: byte_size,
+    // Done holds the batch row alone, so a shot cannot land between its check and its write...
+    let created = db::transaction(async |_| {
+        let batch = CaptureBatch::lock_shared(capture_batch.id).await?;
+
+        if !accepts(&batch, input.client_key) {
+            return Err(CaptureFinished.into());
+        }
+
+        create!(batch.photos() {
+            client_key: input.client_key,
+            position: input.position,
+            path: &path,
+            content_type: &content_type,
+            byte_size: byte_size,
+        })
+        .await
     })
     .await;
 
@@ -70,6 +88,8 @@ pub async fn store(
                 "capture photo stored"
             );
 
+            queue_if_complete(capture_batch.id).await?;
+
             Ok(Created(photo).into_response())
         }
         Err(error) => {
@@ -81,7 +101,11 @@ pub async fn store(
 
             // A concurrent retry with the same key won the insert...
             match find_by_key(&capture_batch, input.client_key).await? {
-                Some(photo) => Ok(Json(photo).into_response()),
+                Some(photo) => {
+                    queue_if_complete(capture_batch.id).await?;
+
+                    Ok(Json(photo).into_response())
+                }
                 None => invalid!(position => "Another shot already holds this position."),
             }
         }
@@ -101,7 +125,7 @@ pub async fn show(
     Ok(file.with_header("cache-control", "private, max-age=86400"))
 }
 
-// Undo repeats safely, so a shot that is already gone still answers 204...
+// Undo repeats safely, so a shot that is already gone still answers 204, even after Done...
 pub async fn destroy(
     capture: Section<Capture>,
     user: Authenticated<User>,
@@ -114,7 +138,14 @@ pub async fn destroy(
         return Ok(NoContent);
     };
 
-    let deleted = Photo::query().filter(Photo::id.eq(photo.id)).delete().await?;
+    let deleted = db::transaction(async |_| {
+        if CaptureBatch::lock_shared(capture_batch.id).await?.is_done() {
+            return Err(CaptureFinished.into());
+        }
+
+        Photo::query().filter(Photo::id.eq(photo.id)).delete().await
+    })
+    .await?;
 
     if deleted > 0 {
         discard(&capture.disk, &photo.path).await;
@@ -128,6 +159,11 @@ pub async fn destroy(
     }
 
     Ok(NoContent)
+}
+
+// After Done, the batch takes only the shots that Done declared...
+fn accepts(batch: &CaptureBatch, client_key: Uuid) -> bool {
+    !batch.is_done() || batch.expects(client_key)
 }
 
 async fn find_by_key(batch: &CaptureBatch, client_key: Uuid) -> laravel::Result<Option<Photo>> {
